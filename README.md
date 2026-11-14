@@ -106,14 +106,3 @@ jupyter notebook notebooks/hospital_intake_demo.ipynb
 
 ---
 
-## 7. How to Push to GitHub (5 to 7 Clean Commits)
-
-This repository has been structured into 7 clean commits:
-```powershell
-# 1. Add your GitHub repository as remote:
-git remote add origin https://github.com/<your-username>/<your-repo-name>.git
-
-# 2. Set main branch and push:
-git branch -M main
-git push -u origin main
-```
