@@ -25,9 +25,10 @@ class RecordsMemoryPlugin:
     def search_patient_history(
         self,
         patient_name: Optional[str] = None,
-        patient_id: Optional[str] = None
+        patient_id: Optional[str] = None,
+        current_session_id: Optional[str] = None
     ) -> Dict[str, Any]:
-        """Tool 1: Search database for past sessions of this patient."""
+        """Tool 1: Search database for past sessions of this patient excluding the active session."""
         db = SessionLocal()
         try:
             matched_patient = None
@@ -47,10 +48,22 @@ class RecordsMemoryPlugin:
                     "sessions": []
                 }
 
-            # Query historical intake sessions
-            sessions = db.query(IntakeSession).filter(
+            # Query historical intake sessions, excluding current session
+            session_query = db.query(IntakeSession).filter(
                 IntakeSession.patient_id == matched_patient.patient_id
-            ).order_by(IntakeSession.created_at.desc()).all()
+            )
+            if current_session_id:
+                session_query = session_query.filter(IntakeSession.session_id != current_session_id)
+            
+            sessions = session_query.order_by(IntakeSession.created_at.desc()).all()
+
+            # Also check if prior routing records exist
+            routing_query = db.query(RoutingRecord).filter(
+                RoutingRecord.patient_id == matched_patient.patient_id
+            )
+            if current_session_id:
+                routing_query = routing_query.filter(RoutingRecord.session_id != current_session_id)
+            prior_routings = routing_query.count()
 
             session_list = [
                 {
@@ -63,8 +76,10 @@ class RecordsMemoryPlugin:
                 for s in sessions
             ]
 
+            has_history = len(session_list) > 0 or prior_routings > 0
+
             return {
-                "has_history": len(session_list) > 0,
+                "has_history": has_history,
                 "patient_id": matched_patient.patient_id,
                 "patient_name": matched_patient.full_name,
                 "history_count": len(session_list),
@@ -79,7 +94,8 @@ class RecordsMemoryPlugin:
     )
     def recall_previous_routing(
         self,
-        patient_id: str
+        patient_id: str,
+        current_session_id: Optional[str] = None
     ) -> Dict[str, Any]:
         """Tool 2: Extract latest department routing record for returning patient reference."""
         if not patient_id:
@@ -90,9 +106,13 @@ class RecordsMemoryPlugin:
 
         db = SessionLocal()
         try:
-            recent_routing = db.query(RoutingRecord).filter(
+            routing_query = db.query(RoutingRecord).filter(
                 RoutingRecord.patient_id == patient_id
-            ).order_by(RoutingRecord.created_at.desc()).first()
+            )
+            if current_session_id:
+                routing_query = routing_query.filter(RoutingRecord.session_id != current_session_id)
+
+            recent_routing = routing_query.order_by(RoutingRecord.created_at.desc()).first()
 
             if not recent_routing:
                 return {
@@ -165,12 +185,13 @@ class RecordsMemoryAgent(BaseAgent):
             # Step 1: Tool 1 execution - search_patient_history
             history_result = self.plugin.search_patient_history(
                 patient_name=patient_name,
-                patient_id=patient_id
+                patient_id=patient_id,
+                current_session_id=session_id
             )
             self.log_tool_run(
                 execution_id=exec_id,
                 tool_name="search_patient_history",
-                input_args={"patient_name": patient_name, "patient_id": patient_id},
+                input_args={"patient_name": patient_name, "patient_id": patient_id, "current_session_id": session_id},
                 output_result=history_result,
                 is_success=True
             )
@@ -180,11 +201,14 @@ class RecordsMemoryAgent(BaseAgent):
 
             # Step 2: Tool 2 execution - recall_previous_routing (if history exists)
             if history_result["has_history"] and resolved_patient_id:
-                recall_result = self.plugin.recall_previous_routing(patient_id=resolved_patient_id)
+                recall_result = self.plugin.recall_previous_routing(
+                    patient_id=resolved_patient_id,
+                    current_session_id=session_id
+                )
                 self.log_tool_run(
                     execution_id=exec_id,
                     tool_name="recall_previous_routing",
-                    input_args={"patient_id": resolved_patient_id},
+                    input_args={"patient_id": resolved_patient_id, "current_session_id": session_id},
                     output_result=recall_result,
                     is_success=True
                 )

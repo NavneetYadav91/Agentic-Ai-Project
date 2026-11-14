@@ -163,7 +163,7 @@ class TriageRouterPlugin:
             for pattern in rule["keywords"]:
                 matches = re.findall(pattern, text)
                 if matches:
-                    rule_score += len(matches) * 15
+                    rule_score += len(matches) * 30
                     hits.append(pattern.replace(r"\b", "").replace("(?:", "").replace(")", ""))
 
             if hits:
@@ -187,8 +187,8 @@ class TriageRouterPlugin:
         top_code, top_score = sorted_depts[0]
         alt_code = sorted_depts[1][0] if len(sorted_depts) > 1 else None
 
-        # Compute normalized confidence score between 0.60 and 0.96
-        confidence = min(0.96, max(0.60, round(0.50 + (top_score / 100.0) * 0.45, 2)))
+        # Compute normalized confidence score between 0.70 and 0.96 for matched rules
+        confidence = min(0.96, max(0.70, round(0.70 + (top_score / 100.0) * 0.25, 2)))
 
         # Find department definition
         top_dept_def = next((d for d in DEPARTMENT_ROUTING_RULES if d["code"] == top_code), None)
